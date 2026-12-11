@@ -65,6 +65,7 @@ STEPS = [("disc", "Check your disc"), ("unpack", "Copy the game files"), ("toolc
          ("recompile", "Translate the game code"), ("compile", "Compile for Switch"), ("finish", "Make the SD card folder")]
 EVENTS = False
 LOG = None
+DISC_STAMP = ""  # path|size|mtime of a .7z disc, so a later run knows its files are already unpacked
 
 
 class Stop(Exception):
@@ -201,6 +202,7 @@ def edition_of(main_bytes):
 
 def step_disc(disc):
     """Returns ('iso', path) or ('folder', path) and the edition."""
+    global DISC_STAMP
     if not disc:
         raise Stop("Choose your disc first.")
     path = pathlib.Path(disc).expanduser()
@@ -217,6 +219,17 @@ def step_disc(disc):
             out = WORK / "disc"
             marker = out / ".from"
             stamp = f"{path.resolve()}|{path.stat().st_size}|{int(path.stat().st_mtime)}"
+            # carrying on after the game files were copied: the archive is not opened again
+            done_from = WORK / "unpacked-from.txt"
+            unpacked = TARGET / "game"
+            main_file = next((p for p in unpacked.iterdir() if p.name.lower() == main.lower()), None) if unpacked.is_dir() else None
+            if done_from.is_file() and done_from.read_text() == stamp and main_file and (unpacked / ".builder-unpacked").is_file():
+                data = main_file.read_bytes()
+                edition = edition_of(data)
+                if edition:
+                    say(f"disc: {GAME['game']['name']} ({edition['edition']}), already unpacked from {path.name}")
+                    progress("disc", 1.0, edition["edition"])
+                    return "folder", unpacked, data, edition
             isos = sorted(out.glob("*.iso")) if out.is_dir() else []
             if not (isos and marker.is_file() and marker.read_text() == stamp):
                 shutil.rmtree(out, ignore_errors=True)
@@ -228,6 +241,7 @@ def step_disc(disc):
                 if not isos:
                     raise Stop("There is no disc image (.iso) in that archive.")
                 marker.write_text(stamp)
+            DISC_STAMP = stamp
             path = isos[0]
         try:
             data = xiso.read_file(path, main)
@@ -272,6 +286,8 @@ def step_unpack(kind, src, edition):
             done += p.stat().st_size
             progress("unpack", done / max(total, 1), "%.1f of %.1f GB" % (done / 1e9, total / 1e9))
     marker.write_text(edition["sha1"] + "\n")
+    if DISC_STAMP:
+        (WORK / "unpacked-from.txt").write_text(DISC_STAMP)
     say("unpacked %.2f GB into %s" % (total / 1e9, dest))
     if kind == "iso" and src.parent == WORK / "disc":
         shutil.rmtree(WORK / "disc", ignore_errors=True)  # the image taken out of the .7z is not needed again
@@ -295,6 +311,8 @@ def step_toolchain():
         raise Stop("The Switch compiler could not be downloaded from devkitPro.",
                    f"Check the internet connection and press Build again. ({e})")
     devkitpro.pkg_config_placeholder(into, WINDOWS, tool("ninja"))
+    if WINDOWS:
+        devkitpro.adapt_for_native_windows(into)
     progress("toolchain", 1.0, "ready")
     return into
 
@@ -373,6 +391,10 @@ def step_compile(dkp, ctx):
     env = toolchain_env(dkp)
     build = pathlib.Path(ctx["build"])
     if not (build / "build.ninja").is_file():
+        # a configure that stopped half way leaves a cache that would make the next one fail the same way
+        if (build / "CMakeCache.txt").is_file():
+            (build / "CMakeCache.txt").unlink()
+            shutil.rmtree(build / "CMakeFiles", ignore_errors=True)
         progress("compile", 0.0, "setting up")
         run([fill(c, ctx) for c in b["configure"]], "compile", env=env)
 

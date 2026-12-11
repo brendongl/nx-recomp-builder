@@ -243,6 +243,27 @@ def pkg_config_placeholder(into, windows, exe_to_copy=None):
             target.chmod(0o755)
 
 
+def adapt_for_native_windows(into):
+    """devkitPro supports CMake on Windows only from MSYS2: its glue stops on CMAKE_HOST_WIN32 and splits PATH
+    on ':', which breaks drive letters. The builder runs the official native CMake instead, so in its own
+    private copy (never on devkitPro's server, never redistributed) those two spots are adapted. Problems with
+    this are the builder's, not devkitPro's."""
+    init = into / "cmake" / "dkp-initialize-path.cmake"
+    if init.is_file():
+        s = init.read_text()
+        guard = 'if(CMAKE_HOST_WIN32)\n\tmessage(FATAL_ERROR "CMake must be installed and launched from msys2: pacman -S cmake")\nendif()'
+        if guard in s:
+            init.write_text(s.replace(guard, "# nx-recomp-builder: native Windows CMake allowed in this private copy"))
+    common = into / "cmake" / "dkp-toolchain-common.cmake"
+    if common.is_file():
+        s = common.read_text()
+        old = 'string(REPLACE ":" ";" CMAKE_SYSTEM_PROGRAM_PATH "$ENV{PATH}")'
+        new = ('if(CMAKE_HOST_WIN32)  # nx-recomp-builder: Windows PATH is already ;-separated\n'
+               '\t\tfile(TO_CMAKE_PATH "$ENV{PATH}" CMAKE_SYSTEM_PROGRAM_PATH)\n\telse()\n\t\t' + old + '\n\tendif()')
+        if old in s and "nx-recomp-builder" not in s:
+            common.write_text(s.replace(old, new))
+
+
 def _fix_paths(into):
     """devkitPro's CMake and rules files find everything through $DEVKITPRO, which the builder sets; a few
     text files carry /opt/devkitpro literally (pkg-config files): point those at this folder."""
