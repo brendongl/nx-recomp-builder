@@ -1,0 +1,50 @@
+# builder/game.toml: everything the builder needs to know about one port.
+# Copied in by tools/vendor.py; fill in every value marked TODO.
+
+[game]
+name = "TODO Game Name"                 # shown as the page title
+short = "todo"                          # file-name safe: bundle names, the Windows short build folder
+port = "todo-nx"                        # the repository name
+repo = "https://github.com/brendongl/todo-nx"
+sd_folder = "switch/todo"               # where it goes on the SD card
+nro = "todo.nro"                        # the program's file name there
+version = "0.1.0"                       # used when not packed (package.py writes the real one)
+
+[disc]
+system = "Xbox"                         # what kind of disc, in words
+main = "default.xbe"                    # the file whose SHA-1 identifies the edition
+# one entry per supported edition
+accept = [
+  { edition = "USA", sha1 = "TODO" },
+]
+
+[theme]
+accent = "#ff8a1f"                      # buttons and the card fill; pick from the game's own palette, keep it readable
+accent_ink = "#1a1206"                  # text on the accent
+
+[build]
+need_free_gb = 8                        # free space to ask for
+memory_per_job_gb = 2.0                 # the compiler's peak memory per job, for the default job count
+main_into = "game/assets/default.xbe"   # where the recompiler expects the main file, relative to the repository
+generated = "game/generated/game"       # what the recompiler writes (never committed, never bundled)
+recompile_config = "game/config/game.toml"
+# placeholders: {source} {build} {devkitpro} {jobs} {exe} {cmake} {ninja} {python} {target} {work}
+# the first word of recompile is a host tool name, found in the bundle's tools/host (or build/tools)
+recompile = ["xbe_recomp", "config/game.toml", "--xdk", "{source}/sdk/xdk"]
+recompile_cwd = "{source}/game"
+configure = ["{cmake}", "-S", "{source}/switch", "-B", "{build}", "-G", "Ninja", "-DCMAKE_MAKE_PROGRAM={ninja}",
+             "-DCMAKE_TOOLCHAIN_FILE={devkitpro}/cmake/Switch.cmake", "-DCMAKE_BUILD_TYPE=Release"]
+compile = ["{cmake}", "--build", "{build}", "--target", "TODO_nro", "-j", "{jobs}"]
+nro = "{build}/TODO.nro"
+
+[package]
+host_tools = ["xbe_recomp"]             # built by the packer for Linux and Windows
+# folders that are not in git but are needed to build (e.g. third_party from tools/upstream.py)
+extra = ["third_party"]
+exclude = ["third_party/*/.git", "third_party/*/tests", "third_party/*/docs"]
+
+[credits]
+text = """TODO: who made the parts this port stands on.
+
+No game files are in this builder: you supply your own disc."""
+launch = ""                             # how to start it on the Switch (default: homebrew menu)

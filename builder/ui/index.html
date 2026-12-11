@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Switch builder</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <p class="kicker" id="kicker">Your disc, built for Switch</p>
+    <h1 id="title">Builder</h1>
+  </div>
+  <p class="meta" id="meta"></p>
+</header>
+
+<main class="grid">
+  <aside class="card-col" aria-label="What goes on the SD card">
+    <div class="sd" id="sd">
+      <div class="sd-label">
+        <p class="sd-brand" id="sdBrand">microSD</p>
+        <ul class="tree" id="tree"></ul>
+      </div>
+      <div class="sd-pins" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+      <div class="sd-fill" id="sdFill" aria-hidden="true"></div>
+    </div>
+    <p class="sd-caption" id="sdCaption">Nothing built yet. The folder above is what you will copy to your SD card.</p>
+  </aside>
+
+  <div class="flow">
+    <section class="panel" id="discPanel" aria-labelledby="h-disc">
+      <h2 id="h-disc"><span class="n">1</span>Your disc</h2>
+      <p class="help" id="discHelp"></p>
+      <div class="row">
+        <label class="sr" for="disc">Disc image or unpacked folder</label>
+        <input id="disc" type="text" spellcheck="false" autocomplete="off" placeholder="Path to your .iso, .7z or unpacked folder">
+        <button type="button" class="ghost" id="pickDisc">Choose file</button>
+        <button type="button" class="ghost" id="pickFolder">Choose folder</button>
+      </div>
+      <p class="note" id="discNote" role="status"></p>
+    </section>
+
+    <section class="panel" id="buildPanel" aria-labelledby="h-build">
+      <h2 id="h-build"><span class="n">2</span>Build</h2>
+      <p class="help" id="buildHelp"></p>
+      <ol class="steps" id="steps"></ol>
+      <div class="row actions">
+        <button type="button" class="go" id="build">Build</button>
+        <button type="button" class="ghost" id="stop" hidden>Stop</button>
+        <span class="elapsed" id="elapsed"></span>
+      </div>
+      <div class="alert" id="buildAlert" role="alert" hidden><strong id="buildMsg"></strong><pre id="buildHint"></pre></div>
+    </section>
+
+    <section class="panel" id="putPanel" aria-labelledby="h-put">
+      <h2 id="h-put"><span class="n">3</span>Put it on your Switch</h2>
+      <p class="help locked" id="putLocked">Available once the build has finished.</p>
+      <div id="putBody" hidden>
+        <div class="way">
+          <h3>Copy to the SD card</h3>
+          <p class="help">Put the card in this computer and choose its drive. Folders that are already there are kept.</p>
+          <div class="row">
+            <label class="sr" for="dest">SD card drive or folder</label>
+            <input id="dest" type="text" spellcheck="false" autocomplete="off" placeholder="E:\  or  /media/you/SWITCH">
+            <button type="button" class="ghost" id="pickSd">Choose drive</button>
+            <button type="button" class="go" id="copy">Copy</button>
+            <button type="button" class="ghost" id="copyStop" hidden>Stop</button>
+          </div>
+          <div class="bar" id="copyBar" hidden><i></i></div>
+          <p class="note" id="copyNote" role="status"></p>
+        </div>
+        <div class="way">
+          <h3>Or send it over Wi-Fi</h3>
+          <p class="help">Start an FTP server on the Switch (ftpd in the homebrew menu, or sys-ftpd) and type the address it shows. About 2 GB goes over the network, so this is slower than the card.</p>
+          <div class="row">
+            <label class="sr" for="host">Switch address</label>
+            <input id="host" type="text" spellcheck="false" autocomplete="off" placeholder="192.168.1.20" class="short">
+            <label class="sr" for="port">Port</label>
+            <input id="port" type="text" inputmode="numeric" placeholder="5000" class="tiny">
+            <label class="sr" for="user">User (if your server asks)</label>
+            <input id="user" type="text" autocomplete="off" placeholder="user (optional)" class="short">
+            <label class="sr" for="password">Password</label>
+            <input id="password" type="password" autocomplete="off" placeholder="password" class="short">
+            <button type="button" class="go" id="send">Send</button>
+            <button type="button" class="ghost" id="sendStop" hidden>Stop</button>
+          </div>
+          <div class="bar" id="sendBar" hidden><i></i></div>
+          <p class="note" id="sendNote" role="status"></p>
+        </div>
+        <p class="help launch" id="launch"></p>
+        <button type="button" class="link" id="openOut">Open the output folder</button>
+      </div>
+    </section>
+
+    <details class="log" id="logBox">
+      <summary>Build log <a id="logLink" href="#" download>save the whole log</a></summary>
+      <pre id="log" tabindex="0"></pre>
+    </details>
+
+    <footer class="credits" id="credits"></footer>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
