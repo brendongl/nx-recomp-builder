@@ -142,7 +142,8 @@ THIRD_PARTY = """Parts of this bundle and where they come from
 - CMake (app/tools/cmake): https://cmake.org, BSD 3-Clause (app/tools/cmake/share/cmake-*/Copyright.txt).
 - Ninja (app/tools/ninja): https://ninja-build.org, Apache License 2.0.
 - 7-Zip (app/tools/7zip): https://www.7-zip.org by Igor Pavlov, GNU LGPL (with unRAR restriction; not used here).
-- The port's host tools (app/tools/host): built from app/source by the packer.
+- The port's host tools (app/tools/host): built from app/source by the packer; libraries compiled into them
+  keep their licence files in app/source (for example LZ4, BSD 2-Clause, in tools/host/lz4).
 - Chakra Petch font (the builder page): SIL Open Font License 1.1 (app/source/builder/ui/fonts).
 
 Downloaded on first build, not included: devkitPro's devkitA64, libnx, deko3d and portlibs, from

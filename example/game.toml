@@ -14,6 +14,7 @@ version = "0.1.0"                       # used when not packed (package.py write
 system = "Xbox"                         # what kind of disc, in words
 main = "default.xbe"                    # the file whose SHA-1 identifies the edition
 on_card = "iso"                          # "iso": the disc image goes on the card as it is (the port reads .iso);
+                                         # "cci": compressed by the port's xiso_cci host tool (the port reads .cci);
                                          # "files": its files, unpacked
 # one entry per supported edition
 accept = [

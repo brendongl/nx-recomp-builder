@@ -65,8 +65,10 @@ STEPS = [("disc", "Check your disc"), ("unpack", "Copy the game files"), ("toolc
          ("recompile", "Translate the game code"), ("compile", "Compile for Switch"), ("finish", "Make the SD card folder")]
 EVENTS = False
 LOG = None
-# "iso": the disc image goes onto the card as it is (ports that read .iso files, the usual way); "files": unpacked
+# "iso": the disc image goes onto the card as it is (ports that read .iso files, the usual way); "cci": compressed to a
+# CCI image by the port's xiso_cci host tool (about 40% of the size); "files": unpacked
 ON_CARD = GAME["disc"].get("on_card", "files")
+CARD_EXT = {"iso": ".iso", "cci": ".cci"}.get(ON_CARD)
 DISC_STAMP = ""  # path|size|mtime of a .7z disc, so a later run knows its files are already unpacked
 
 
@@ -225,18 +227,17 @@ def step_disc(disc):
             done_from = WORK / "unpacked-from.txt"
             unpacked = TARGET / "game"
             main_file = next((p for p in unpacked.iterdir() if p.name.lower() == main.lower()), None) if unpacked.is_dir() else None
-            card_iso = next(iter(sorted(unpacked.glob("*.iso"))), None) if unpacked.is_dir() else None
-            if ON_CARD == "iso" and card_iso and done_from.is_file() and done_from.read_text() == stamp \
-                    and (unpacked / ".builder-unpacked").is_file():
-                try:
-                    data = xiso.read_file(card_iso, main)
-                except (xiso.XisoError, OSError):
-                    data = b""
-                edition = edition_of(data) if data else None
-                if edition:
+            card_marker = unpacked / ".builder-unpacked"
+            if CARD_EXT and done_from.is_file() and done_from.read_text() == stamp and card_marker.is_file() \
+                    and any(unpacked.glob("*" + CARD_EXT)):
+                # the image is already on the card; the edition was checked when it was put there
+                sha = card_marker.read_text().strip()
+                edition = next((e for e in GAME["disc"]["accept"] if e["sha1"] == sha), None)
+                main_saved = SOURCE / GAME["build"]["main_into"]
+                if edition and main_saved.is_file() and sha1(main_saved.read_bytes()) == sha:
                     say(f"disc: {GAME['game']['name']} ({edition['edition']}), image already on the card from {path.name}")
                     progress("disc", 1.0, edition["edition"])
-                    return "iso", card_iso, data, edition
+                    return "card", unpacked, main_saved.read_bytes(), edition
             if done_from.is_file() and done_from.read_text() == stamp and main_file and (unpacked / ".builder-unpacked").is_file():
                 data = main_file.read_bytes()
                 edition = edition_of(data)
@@ -284,6 +285,27 @@ def step_unpack(kind, src, edition):
         return
     dest = TARGET / "game"
     dest.mkdir(parents=True, exist_ok=True)
+    if kind == "card":
+        progress("unpack", 1.0, "already there")
+        return
+    if kind == "iso" and ON_CARD == "cci":
+        out = dest / (GAME["game"]["name"] + ".cci")
+        for old in list(dest.glob("*.cci")) + list(dest.glob("*.iso")):
+            old.unlink()
+        def pct(line):
+            m = re.match(r"progress (\d+)%", line)
+            return int(m.group(1)) / 100 if m else None
+        progress("unpack", 0.0, "compressing the disc image")
+        run([host_tool("xiso_cci"), str(src), str(out)], "unpack", counter=pct)
+        parts = sorted(dest.glob("*.cci"))
+        total = sum(p.stat().st_size for p in parts)
+        marker.write_text(edition["sha1"] + "\n")
+        if DISC_STAMP:
+            (WORK / "unpacked-from.txt").write_text(DISC_STAMP)
+        say("disc image compressed to %.2f GB in %s" % (total / 1e9, ", ".join(p.name for p in parts)))
+        if (WORK / "disc").is_dir():
+            shutil.rmtree(WORK / "disc", ignore_errors=True)
+        return
     if kind == "iso" and ON_CARD == "iso":
         # the image as it is: one file reads faster on the Switch than thousands
         out = dest / (GAME["game"]["name"] + ".iso")
