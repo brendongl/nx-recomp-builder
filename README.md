@@ -15,8 +15,9 @@ that page was given):
 
 1. **Your disc**: an `.iso`, a `.7z` with the `.iso` in it, or the unpacked folder. The edition is
    checked by the SHA-1 of the disc's main file (`default.xbe` for Xbox) before anything is built.
-2. **Build**: six steps, each one resumable: check the disc, put the game on the card (the disc image as it is, or its files: `on_card` in game.toml), get the Switch
-   compiler, translate the game code, compile, make the SD card folder.
+2. **Build**: six steps, each one resumable: check the disc, put the game on the card
+   (the disc image as it is, or its files: `on_card` in game.toml), get the Switch compiler, translate
+   the game code, compile, make the SD card folder.
 3. **Put it on your Switch**: copy to the SD card (choose the drive), or send over Wi-Fi to an FTP
    server on the Switch (ftpd, sys-ftpd).
 
