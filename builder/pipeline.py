@@ -9,7 +9,7 @@ Everything about the game is in game.toml next to this file; nothing here is spe
 port. The steps:
 
     disc       find the disc, open a .7z if that is what it is, check it is the supported edition
-    unpack     copy the game's files off the disc into the SD card folder
+    unpack     put the game on the SD card folder: the disc image as it is (on_card = "iso") or its files
     toolchain  download devkitPro's Switch compiler (first run only), from devkitPro's own server
     recompile  translate the game's code to C++ with the port's recompiler
     compile    compile the port for the Switch
@@ -65,6 +65,8 @@ STEPS = [("disc", "Check your disc"), ("unpack", "Copy the game files"), ("toolc
          ("recompile", "Translate the game code"), ("compile", "Compile for Switch"), ("finish", "Make the SD card folder")]
 EVENTS = False
 LOG = None
+# "iso": the disc image goes onto the card as it is (ports that read .iso files, the usual way); "files": unpacked
+ON_CARD = GAME["disc"].get("on_card", "files")
 DISC_STAMP = ""  # path|size|mtime of a .7z disc, so a later run knows its files are already unpacked
 
 
@@ -223,6 +225,18 @@ def step_disc(disc):
             done_from = WORK / "unpacked-from.txt"
             unpacked = TARGET / "game"
             main_file = next((p for p in unpacked.iterdir() if p.name.lower() == main.lower()), None) if unpacked.is_dir() else None
+            card_iso = next(iter(sorted(unpacked.glob("*.iso"))), None) if unpacked.is_dir() else None
+            if ON_CARD == "iso" and card_iso and done_from.is_file() and done_from.read_text() == stamp \
+                    and (unpacked / ".builder-unpacked").is_file():
+                try:
+                    data = xiso.read_file(card_iso, main)
+                except (xiso.XisoError, OSError):
+                    data = b""
+                edition = edition_of(data) if data else None
+                if edition:
+                    say(f"disc: {GAME['game']['name']} ({edition['edition']}), image already on the card from {path.name}")
+                    progress("disc", 1.0, edition["edition"])
+                    return "iso", card_iso, data, edition
             if done_from.is_file() and done_from.read_text() == stamp and main_file and (unpacked / ".builder-unpacked").is_file():
                 data = main_file.read_bytes()
                 edition = edition_of(data)
@@ -270,6 +284,34 @@ def step_unpack(kind, src, edition):
         return
     dest = TARGET / "game"
     dest.mkdir(parents=True, exist_ok=True)
+    if kind == "iso" and ON_CARD == "iso":
+        # the image as it is: one file reads faster on the Switch than thousands
+        out = dest / (GAME["game"]["name"] + ".iso")
+        for old in dest.glob("*.iso"):
+            if old != out and old.resolve() != src.resolve():
+                old.unlink()
+        if src.resolve() != out.resolve():
+            if src.parent == WORK / "disc":
+                shutil.move(str(src), str(out))  # taken out of a .7z: moved, not copied
+                progress("unpack", 1.0)
+            else:
+                total, done = src.stat().st_size, 0
+                with open(src, "rb") as fi, open(out, "wb") as fo:
+                    while True:
+                        chunk = fi.read(8 << 20)
+                        if not chunk:
+                            break
+                        fo.write(chunk)
+                        done += len(chunk)
+                        progress("unpack", done / max(total, 1), "%.1f of %.1f GB" % (done / 1e9, total / 1e9))
+        total = out.stat().st_size
+        marker.write_text(edition["sha1"] + "\n")
+        if DISC_STAMP:
+            (WORK / "unpacked-from.txt").write_text(DISC_STAMP)
+        say("disc image %.2f GB copied to %s" % (total / 1e9, out))
+        if (WORK / "disc").is_dir():
+            shutil.rmtree(WORK / "disc", ignore_errors=True)
+        return
     if kind == "iso":
         def moved(done, total, name):
             progress("unpack", done / max(total, 1), "%.1f of %.1f GB" % (done / 1e9, total / 1e9))
