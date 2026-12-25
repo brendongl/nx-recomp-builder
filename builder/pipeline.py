@@ -381,24 +381,83 @@ def step_toolchain():
     return into
 
 
-def build_dirs():
-    """On Windows the build runs from a short folder (a junction to the source), so the compiler's paths stay
-    under Windows' old 260-character limit wherever the bundle was unpacked."""
-    if not WINDOWS:
-        return SOURCE, WORK / "build"
-    base = pathlib.Path(os.environ.get("LOCALAPPDATA", str(pathlib.Path.home()))) / "nxrb" / GAME["game"]["short"]
-    base.mkdir(parents=True, exist_ok=True)
-    link = base / "s"
+def plain(path):
+    """True for a path every tool can take unquoted. devkitPro's CMake glue passes its own folder to the compiler
+    without quotes (-specs=...), so one space, bracket or accented letter in it stops the build."""
+    return re.fullmatch(r"[A-Za-z0-9_./\\:~+-]+", str(path)) is not None
+
+
+def link_base():
+    """A folder of this builder's own with a short, plain path, for the links below. A Windows user name often has
+    a space in it, so the user's own folder is only the first choice."""
+    name = GAME["game"]["short"]
+    if WINDOWS:
+        places = [pathlib.Path(os.environ[v]) / "nxrb" / name for v in ("LOCALAPPDATA", "ProgramData", "PUBLIC") if os.environ.get(v)]
+    else:
+        cache = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache")
+        places = [cache / "nxrb" / name, pathlib.Path(f"/var/tmp/nxrb-{os.getuid()}") / name]
+    for base in places:
+        if not plain(base):
+            continue
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+            if not WINDOWS and (base.stat().st_uid != os.getuid() or base.parent.stat().st_uid != os.getuid()):
+                continue  # /var/tmp is shared: never build in a folder someone else made
+            probe = base / ".write"
+            probe.write_text("")
+            probe.unlink()
+            return base
+        except OSError:
+            continue
+    return None
+
+
+def link_to(link, folder):
+    """Make link (a junction on Windows) point at folder; False when that cannot be done."""
+    if os.path.lexists(link):
+        try:
+            if os.path.samefile(link, folder):
+                return True
+        except OSError:
+            pass  # it points at a builder folder that is gone
+        try:
+            if WINDOWS:
+                os.rmdir(link)  # removes the junction, not the files; refuses a real folder with files in it
+            else:
+                os.unlink(link)
+        except OSError:
+            return False
+    if WINDOWS:
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(folder)], capture_output=True)
+    else:
+        os.symlink(folder, link)
     try:
-        if link.exists() and link.resolve() != SOURCE.resolve():
-            os.rmdir(link)  # an old junction (removes the link, not the files)
+        return os.path.samefile(link, folder)
     except OSError:
-        pass
-    if not link.exists():
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(SOURCE)], capture_output=True)
-    if not link.exists():
-        return SOURCE, WORK / "build"
-    return link, base / "b"
+        return False
+
+
+def build_dirs(dkp):
+    """(source, build, devkitPro, tools) as the compiler sees them. On Windows always, elsewhere when the bundle's own
+    path is not plain, these are links in a short folder: that keeps spaces out of the compiler's command lines and
+    the paths under Windows' old 260-character limit, wherever the bundle was unpacked."""
+    direct = (SOURCE, WORK / "build", dkp, TOOLS)
+    fine = all(plain(p) for p in direct if p)
+    if fine and not WINDOWS:
+        return direct
+    base = link_base()
+    if base:
+        want = {"s": SOURCE, "d": dkp}
+        if TOOLS:
+            want["t"] = TOOLS
+        if all([link_to(base / n, folder) for n, folder in want.items()]):
+            return base / "s", base / "b", base / "d", (base / "t" if TOOLS else None)
+    if fine:
+        return direct
+    example = "C:\\builder" if WINDOWS else "/home/you/builder"
+    raise Stop("The Switch compiler cannot work from this folder.",
+               f"Move the whole builder folder somewhere without spaces, brackets or accented letters in the path, "
+               f"for example {example}, and press Build again. It is now in {ROOT}")
 
 
 def fill(value, ctx):
@@ -406,19 +465,24 @@ def fill(value, ctx):
 
 
 def context(dkp, jobs):
-    src, build = build_dirs()
+    src, build, dkp, tools = build_dirs(dkp)
+
+    def seen(name):  # the bundled tool, through the link
+        p = pathlib.Path(tool(name))
+        return str(tools / p.relative_to(TOOLS)) if TOOLS and p.is_relative_to(TOOLS) else str(p)
     return {"source": src.as_posix(), "build": build.as_posix(), "devkitpro": dkp.as_posix(), "jobs": jobs,
-            "exe": EXE, "cmake": tool("cmake"), "ninja": tool("ninja"), "python": sys.executable,
+            "exe": EXE, "cmake": seen("cmake"), "ninja": seen("ninja"), "python": sys.executable,
             "target": TARGET.as_posix(), "work": WORK.as_posix()}
 
 
-def toolchain_env(dkp):
+def toolchain_env(ctx):
     env = dict(os.environ)
+    dkp = pathlib.Path(ctx["devkitpro"])
     env["DEVKITPRO"] = dkp.as_posix()
     env["DEVKITA64"] = (dkp / "devkitA64").as_posix()
     extra = [str(dkp / "tools" / "bin"), str(dkp / "devkitA64" / "bin")]
     if TOOLS:
-        extra += [str(pathlib.Path(tool("ninja")).parent), str(pathlib.Path(tool("cmake")).parent)]
+        extra += [str(pathlib.Path(ctx[n]).parent) for n in ("ninja", "cmake")]
     env["PATH"] = os.pathsep.join(extra + [env.get("PATH", "")])
     return env
 
@@ -450,17 +514,20 @@ def step_recompile(main_bytes, edition, ctx):
     progress("recompile", 1.0)
 
 
-def step_compile(dkp, ctx):
+def step_compile(ctx):
     b = GAME["build"]
-    env = toolchain_env(dkp)
+    env = toolchain_env(ctx)
     build = pathlib.Path(ctx["build"])
-    if not (build / "build.ninja").is_file():
-        # a configure that stopped half way leaves a cache that would make the next one fail the same way
-        if (build / "CMakeCache.txt").is_file():
-            (build / "CMakeCache.txt").unlink()
-            shutil.rmtree(build / "CMakeFiles", ignore_errors=True)
+    configure = [fill(c, ctx) for c in b["configure"]]
+    # the build folder can outlive the bundle that made it: only carry on in it for the same bundle and settings
+    stamp = build / ".builder-configured"
+    key = json.dumps([version(), str(SOURCE.resolve()), configure])
+    if not (build / "build.ninja").is_file() or not stamp.is_file() or stamp.read_text(encoding="utf-8") != key:
+        # also after a configure that stopped half way: its cache would make the next one fail the same way
+        shutil.rmtree(build, ignore_errors=True)
         progress("compile", 0.0, "setting up")
-        run([fill(c, ctx) for c in b["configure"]], "compile", env=env)
+        run(configure, "compile", env=env)
+        stamp.write_text(key, encoding="utf-8")
 
     def counter(line):
         m = re.match(r"\[(\d+)/(\d+)\]", line)
@@ -557,7 +624,7 @@ def build(disc, jobs):
             elif name == "recompile":
                 go(name, step_recompile, state["disc"][2], state["disc"][3], state["ctx"])
             elif name == "compile":
-                go(name, step_compile, state["dkp"], state["ctx"])
+                go(name, step_compile, state["ctx"])
             elif name == "finish":
                 go(name, step_finish, state["ctx"], state["disc"][3])
     except Stop as e:
